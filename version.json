@@ -1,1 +1,1 @@
-{"version": "0.70 BETA", "files": ["index.html", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "api.php"]}
+{"version": "0.71 BETA", "files": ["index.html", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "api.php"], "sizes": {"index.html": 1850321, "sw.js": 2205, "manifest.webmanifest": 364, "icon-192.png": 5890, "icon-512.png": 8552, "api.php": 2441}}
