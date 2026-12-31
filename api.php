@@ -3,7 +3,10 @@
 header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
 $dir=__DIR__;$PASS='';if(is_file($dir.'/config.php'))include $dir.'/config.php';
 $a=isset($_GET['a'])?$_GET['a']:'';
-if($a==='ping'){echo json_encode(['ok'=>true,'enabled'=>$PASS!=='']);exit;}
+function heal($dir){$f=$dir.'/gfxdata.json';if(!is_file($f))return 0;$j=json_decode(file_get_contents($f));if(!is_object($j)||!isset($j->assets)||!is_object($j->assets))return 0;if(!is_dir($dir.'/assets'))@mkdir($dir.'/assets',0755,true);$n=0;
+  /* i file elencati in gfxdata.json che sono finiti nella cartella principale tornano in assets */
+  foreach($j->assets as $id=>$name){$name=basename($name);if(!preg_match('/^[0-9a-f]{32}\.(png|jpg|webp|gif|json)$/',$name))continue;if(!is_file($dir.'/assets/'.$name)&&is_file($dir.'/'.$name)&&@rename($dir.'/'.$name,$dir.'/assets/'.$name))$n++;}return $n;}
+if($a==='ping'){echo json_encode(['ok'=>true,'enabled'=>$PASS!=='','moved'=>heal($dir)]);exit;}
 function fail($c,$m){http_response_code($c);echo json_encode(['ok'=>false,'error'=>$m]);exit;}
 if($_SERVER['REQUEST_METHOD']!=='POST')fail(405,'metodo');
 if($PASS===''||!isset($_SERVER['HTTP_X_PASS'])||!hash_equals($PASS,$_SERVER['HTTP_X_PASS']))fail(401,'password');
@@ -12,6 +15,7 @@ if(!is_dir($dir.'/assets'))@mkdir($dir.'/assets',0755,true);
 if(!is_dir($bk)){@mkdir($bk,0755,true);@file_put_contents($bk.'/.htaccess',"Require all denied\nDeny from all\n");}
 function logw($m){global $bk;$f=$bk.'/log.txt';if(is_file($f)&&filesize($f)>200000)@rename($f,$f.'.old');@file_put_contents($f,date('Y-m-d H:i:s').' '.$m."\n",FILE_APPEND);}
 $lock=fopen($dir.'/.lock','c');flock($lock,LOCK_EX);
+$moved0=heal($dir);
 /* se il file esiste ma non si legge bene, NON si sovrascrive mai: prima si prova l'ultima copia di sicurezza */
 $j=null;
 if(is_file($file)&&filesize($file)>2){
@@ -44,8 +48,15 @@ if($a==='upload'){
   if(strlen($body)<1||strlen($body)>40*1024*1024)fail(413,'dimensione');
   $id=bin2hex(random_bytes(16));$name=$id.'.'.$types[$t];
   if(file_put_contents($dir.'/assets/'.$name,$body)===false)fail(500,'scrittura non riuscita');
+  clearstatcache();if(!is_file($dir.'/assets/'.$name)||filesize($dir.'/assets/'.$name)!==strlen($body)){@unlink($dir.'/assets/'.$name);fail(500,'il file non e\' stato salvato per intero: riprova');}
   $j->assets->{$id}=$name;save($file,$j);logw('upload '.$name.' ('.strlen($body).' byte)');echo json_encode(['ok'=>true,'id'=>$id,'file'=>$name]);exit;
 }
+if($a==='check'){$moved=$moved0;$missing=[];foreach($j->assets as $id=>$n){if(!is_file($dir.'/assets/'.basename($n)))$missing[]=(string)$id;}
+  $refs=[];foreach($j->docs as $k=>$d){if(!is_object($d))continue;foreach(['img','src'] as $f)if(isset($d->$f)&&is_string($d->$f)&&$d->$f!=='')$refs[$d->$f][]=$k;}
+  $bad=[];foreach($refs as $id=>$ks){if(!isset($j->assets->{(string)$id})||in_array((string)$id,$missing,true))$bad=array_merge($bad,$ks);}
+  $orph=0;foreach(glob($dir.'/assets/*')?:[] as $q){$id=preg_replace('/\..*$/','',basename($q));if(!isset($j->assets->$id))$orph++;}
+  logw('controllo: '.count(get_object_vars($j->assets)).' file, mancanti '.count($missing).', spostati '.$moved);
+  echo json_encode(['ok'=>true,'assets'=>count(get_object_vars($j->assets)),'docs'=>$before,'moved'=>$moved,'missing'=>count($missing),'broken'=>array_values(array_unique($bad)),'orphans'=>$orph]);exit;}
 $in=json_decode($body);
 if(!is_object($in))fail(400,'dati');
 if($a==='set'||$a==='delete'){
